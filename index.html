@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>Slack Training App</title>
+  <style>
+    /* ===================== 全体の土台 ===================== */
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif; background: #f8f8f8; color: #1d1c1d; height: 100vh; overflow: hidden; }
+    .app { display: grid; grid-template-columns: 240px 1fr 360px; height: calc(100vh - 48px); }
+    .topbar { height: 48px; background: #4a154b; color: #fff; display: flex; align-items: center; padding: 0 16px; font-weight: 800; }
+
+    /* サイドバー */
+    .sidebar { background: #3f0e40; color: #fff; padding: 16px 10px; }
+    .nav { padding: 10px 14px; border-radius: 6px; cursor: pointer; margin-bottom: 4px; font-size: 15px; color: #cfc3cf; transition: 0.2s; }
+    .nav:hover { background: rgba(255, 255, 255, 0.1); }
+    .nav.active { background: #1164a3; color: #fff; font-weight: bold; }
+
+    /* メインエリア */
+    .main { background: #fff; height: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+    .page { display: none; flex-direction: column; height: 100%; width: 100%; overflow: hidden; }
+    .page.active { display: flex; }
+    .scroll-container { flex: 1; overflow-y: auto; padding: 20px 40px; scroll-behavior: smooth; }
+
+    /* --- 1ページ目 (Intro) --- */
+    .intro-card { 
+      padding: 20px 24px; border-radius: 8px; margin-bottom: 12px; 
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1); background: #fff; 
+      font-size: 16px; line-height: 1.6;
+    }
+    .intro-card.hero { background: #f6f2f7; border-left: 8px solid #4a154b; }
+    .intro-card.old { border-left: 8px solid #e01e5a; }
+    .intro-card.new { border-left: 8px solid #2eb67d; }
+    
+    .mock-chat-box { border: 1px solid #ddd; border-radius: 8px; background: #fff; padding: 20px; margin: 20px 0; max-width: 400px; }
+    .mock-msg { display: flex; gap: 10px; margin-bottom: 15px; }
+    .mock-icon { width: 32px; height: 32px; border-radius: 4px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: bold; font-size: 12px; }
+    .mock-bubble { background: #f2f2f2; padding: 8px 12px; border-radius: 0 8px 8px 8px; font-size: 13px; margin-top: 4px; }
+    .next-step-banner { background: #1164a3; color: white; padding: 20px; border-radius: 12px; text-align: center; margin-top: 20px; font-weight: bold; cursor: pointer; }
+
+    /* --- 2ページ目 (Practice) --- */
+    .page-header { display: flex; align-items: baseline; gap: 15px; margin-bottom: 25px; }
+    .practice-guide-box { display: flex; gap: 16px; margin-bottom: 24px; }
+    .guide-card { flex: 1; display: flex; align-items: center; background: #fff; border: 1px solid #e2e2e2; border-radius: 12px; padding: 16px; border-top: 4px solid #1164a3; font-weight: bold; font-size: 15px; }
+    
+    .message-card { padding: 16px 20px; border-radius: 10px; margin-bottom: 12px; background: white; border: 1px solid #f0f0f0; position: relative; }
+    .user-icon { width: 36px; height: 36px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #fff; flex-shrink: 0; }
+    .message-footer { margin-top: 8px; margin-left: 48px; font-size: 13px; color: #1264a3; cursor: pointer; display: flex; gap: 12px; align-items: center; }
+
+    #missionStatus { background: #fff7e6; border: 1px solid #ffd591; padding: 15px; border-radius: 8px; margin-bottom: 20px; border-left: 5px solid #faad14; font-size: 14px; transition: all 0.5s; }
+    .reaction-picker { display: none; position: absolute; background: white; border: 1px solid #ddd; padding: 5px; border-radius: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); z-index: 100; top: -15px; right: 20px; gap: 5px; }
+    .message-card:hover .reaction-picker { display: flex; }
+    .reaction-badge { background: #f8f8f8; border: 1px solid #e2e2e2; border-radius: 12px; padding: 2px 8px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; margin-top: 5px; cursor: pointer; }
+
+    /* 入力エリア */
+    .input-area-fixed { background: white; padding: 10px 40px 30px 40px; border-top: 1px solid #eee; position: relative; z-index: 1000;}
+    .input-hint { font-size: 12px; color: #666; margin-bottom: 8px; }
+    .input-area { display: flex; gap: 8px; border: 1px solid #ddd; border-radius: 8px; padding: 4px; }
+    .input-area input { flex: 1; border: none; outline: none; padding: 10px; font-size: 15px; }
+    .input-area button { background: #007a5a; color: white; border: none; padding: 0 20px; border-radius: 6px; font-weight: bold; cursor: pointer; }
+    
+    .mention-list-float { position: absolute; bottom: 100%; background: white; border: 1px solid #ddd; width: 220px; border-radius: 8px; box-shadow: 0 -5px 20px rgba(0,0,0,0.15); z-index: 1000; display: none; }
+    .mention-item { padding: 12px 16px; cursor: pointer; border-bottom: 1px solid #eee; }
+    .mention-item:hover { background: #1164a3; color: white; }
+
+    /* --- 右側サイドガイド --- */
+    .thread { border-left: 1px solid #ddd; background: #fff; display: flex; flex-direction: column; overflow: hidden; height: 100%; }
+    .side-guide-container { padding: 20px; background: #f0f7ff; height: 100%; border-left: 6px solid #2d9ee0; border-radius: 4px; margin: 10px; }
+    .guide-title { font-weight: bold; font-size: 16px; margin-bottom: 15px; display: flex; align-items: center; gap: 8px; }
+    .guide-item { margin-bottom: 20px; font-size: 13px; color: #1d1c1d; line-height: 1.6; }
+    .guide-label { font-weight: bold; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; font-size: 14px; }
+
+    .thread-view { display: none; flex-direction: column; height: 100%; }
+    .thread-header { padding: 15px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; font-weight: bold; }
+
+    #celebrationOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 2000; color: white; text-align: center; backdrop-filter: blur(4px); }
+    .confetti { position: absolute; width: 10px; height: 10px; animation: fall 3s linear forwards; }
+    @keyframes fall { to { transform: translateY(100vh) rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+<div id="celebrationOverlay">
+  <h1 style="font-size: 60px; margin-bottom: 10px;">🎉 CLEAR!</h1>
+  <p style="font-size: 24px;">クリアおめでとうございます！</p>
+  <button onclick="document.getElementById('celebrationOverlay').style.display='none'" style="margin-top: 30px; padding: 12px 40px; border-radius: 30px; border: none; background: #2eb67d; color: white; font-weight: bold; cursor: pointer;">閉じる</button>
+</div>
+
+<header class="topbar">Slack Training</header>
+
+<main class="app">
+  <aside class="sidebar">
+    <div class="nav active" id="nav-01" onclick="changePage('01')"># 01-slackとは</div>
+    <div class="nav" id="nav-02" onclick="changePage('02')"># 02-practice</div>
+    <div class="nav" id="nav-03" onclick="changePage('03')"># 03-challenge</div>
+    <div class="nav" id="nav-04" onclick="changePage('04')"># 04-ショートカットキー</div>
+    <div class="nav" id="nav-05" onclick="changePage('05')"># 05-実用テクニック</div>
+</aside>
+
+  <section class="main">
+    <div class="page active" id="page-01">
+      <div class="scroll-container">
+        <h2 style="font-size: 26px; font-weight: 900; margin-bottom: 25px;">Slackへようこそ！</h2>
+        <div class="intro-card hero">Slackは、チャット形式で進むチーム専用のツールです。</div>
+        <div style="display:grid; grid-template-columns: 1fr auto; gap: 30px; align-items: start;">
+          <div>
+            <div class="intro-card old">✉️ <b>これまでのメール：</b> 挨拶や署名で本題に時間がかかる。</div>
+            <div class="intro-card new">💬 <b>これからのSlack：</b> 短いやり取りでテンポよく進む。</div>
+          </div>
+          <div class="mock-chat-box">
+            <div style="font-size:12px; color:#666; margin-bottom:10px;"># project-a</div>
+            <div class="mock-msg"><div class="mock-icon" style="background:#e01e5a;">T</div><div><strong>田中</strong><div class="mock-bubble">資料の確認お願いします！</div></div></div>
+            <div class="mock-msg" style="margin-left:20px;"><div class="mock-icon" style="background:#1164a3; font-size:10px;">YOU</div><div><strong>あなた</strong><div class="mock-bubble">承知いたしました！ 👍</div></div></div>
+          </div>
+        </div>
+        <div class="next-step-banner" onclick="changePage('02')">🚀 準備ができたら、左メニューの「02-practice」をクリック！</div>
+      </div>
+    </div>
+
+    <div class="page" id="page-02">
+      <div class="scroll-container" id="practiceScrollArea">
+        <div class="page-header"><h2 class="page-title">Practice (自由練習)</h2><span style="color:#666; font-size:14px;">下の３つを実際に触って使ってみましょう！</span></div>
+        <div class="practice-guide-box"><div class="guide-card">👤 メンション</div><div class="guide-card">🧵 スレッド</div><div class="guide-card">😀 リアクション</div></div>
+        <div id="practiceMessages">
+          <div class="message-card" id="msg-init">
+            <div class="reaction-picker">
+  <span onclick="addEmoji('msg-init', '👍')">👍</span>
+  <span onclick="addEmoji('msg-init', '✅')">✅</span>
+  <span onclick="addEmoji('msg-init', '🙌')">🙌</span>
+  <span onclick="addEmoji('msg-init', '🙏')">🙏</span>
+  <span onclick="addEmoji('msg-init', '🔥')">🔥</span>
+</div>
+            <div style="display:flex; gap:12px;"><div class="user-icon" style="background:#e01e5a;">T</div><div><strong>田中</strong><br>ここで練習しましょう！</div></div>
+            <div class="message-footer"><span onclick="openThread('田中', '練習しましょう！', 'msg-init')">返信 0 件 スレッドを表示</span><div id="reac-msg-init" style="display:flex; gap:4px;"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="page" id="page-03">
+      <div class="scroll-container" id="challengeScrollArea">
+    <h2>Challenge (操作演習)</h2>
+    <div id="missionStatus"><strong>MISSION 01:</strong> 田中さんのメッセージにマウスを乗せて、リアクション（👍）を付けてみましょう！</div>
+    
+    <div id="challengeMessages">
+      <div class="message-card" id="msg-challenge-01">
+        <div class="reaction-picker">
+          <span onclick="addEmoji('msg-challenge-01', '👍')">👍</span>
+        </div>
+        <div style="display:flex; gap:12px;">
+          <div class="user-icon" style="background:#e01e5a;">T</div>
+          <div><strong>田中</strong><br>研修を開始します！準備ができたら「👍」で反応してください。</div>
+        </div>
+        <div class="message-footer" style="margin-left: 48px;">
+          <div id="reac-msg-challenge-01" style="display:flex; gap:4px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+     <div class="page" id="page-04">
+  <div class="scroll-container">
+    <h2 style="font-size: 26px; font-weight: 900;">お役立ち機能：ショートカットキー編</h2>
+    <div class="intro-card hero">キーボードだけで操作できると、仕事のスピードが劇的に上がります。</div>
+    
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+      <div class="intro-card" style="border-top: 4px solid #4a154b;">
+        <b style="color:#4a154b;">新規メッセージ作成</b><br>
+        <code style="background:#eee; padding:2px 5px; border-radius:4px;">Ctrl (Cmd) + N</code><br>
+        <small>どこにいても、新しいメッセージを書き始められます。</small>
+      </div>
+
+      <div class="intro-card" style="border-top: 4px solid #4a154b;">
+        <b style="color:#4a154b;">スレッドを表示</b><br>
+        <code style="background:#eee; padding:2px 5px; border-radius:4px;">Alt (Option) + ↑</code><br>
+        <small>スレッドビューを開き、返信が必要な会話を確認できます。</small>
+      </div>
+
+      <div class="intro-card" style="border-top: 4px solid #4a154b;">
+        <b style="color:#4a154b;">クイック切替</b><br>
+        <code style="background:#eee; padding:2px 5px; border-radius:4px;">Ctrl (Cmd) + K</code><br>
+        <small>チャンネルや人を一瞬で検索・移動できます。</small>
+      </div>
+      <div class="intro-card" style="border-top: 4px solid #4a154b;">
+        <b style="color:#4a154b;">直前の投稿を編集</b><br>
+        <code style="background:#eee; padding:2px 5px; border-radius:4px;">↑ (上矢印キー)</code><br>
+        <small>入力欄が空の状態で押すと、すぐ修正できます。</small>
+      </div>
+      <div class="intro-card" style="border-top: 4px solid #4a154b;">
+        <b style="color:#4a154b;">引用（ブロック引用）</b><br>
+        <code style="background:#eee; padding:2px 5px; border-radius:4px;">Ctrl (Cmd) + Shift + ></code><br>
+        <small>選択したテキストを一瞬で引用形式に変換できます。</small>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="page" id="page-05">
+  <div class="scroll-container">
+    <h2 style="font-size: 26px; font-weight: 900;">お役立ち機能：実用テクニック編</h2>
+    <div class="hero-box">Slackの操作がもっと楽になります。</div>
+
+    <div class="intro-card new" style="border-left: 8px solid #4a154b;">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div style="flex: 1; padding-right: 20px;">
+          <div style="font-size: 18px; font-weight: bold; margin-bottom: 8px; color: #4a154b;">✏️ メッセージ編集</div>
+          送信後に誤字を見つけたら、メッセージにマウスを乗せて<b>「︙」</b>メニューから<b>「メッセージを編集」</b>を選択します。
+        </div>
+        <div style="width: 160px; border: 1px solid #ddd; border-radius: 6px; padding: 12px; background: #fff; font-size: 11px;">
+          <div style="border-bottom: 1px solid #eee; padding-bottom: 3px; margin-bottom: 5px; color: #1164a3;">送信済みメッセージ</div>
+          <div style="background: #f8f8f8; padding: 6px; border-radius: 4px; border: 1px dashed #4a154b;">編集する... ✏️</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="intro-card new" style="border-left: 8px solid #4a154b;">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div style="flex: 1; padding-right: 20px;">
+          <div style="font-size: 18px; font-weight: bold; margin-bottom: 8px; color: #4a154b;">📌 チャンネルへのピン留め</div>
+          大事なルールを<b>「チャンネルにピン留めする」</b>と、全員がいつでも画面上部から確認できるようになります。
+        </div>
+        <div style="width: 160px; background: #fffdf0; border: 1px solid #f9edbe; border-radius: 6px; padding: 12px; font-size: 11px; position: relative;">
+          <span style="position: absolute; top: 5px; right: 8px;">📌</span>
+          <div style="color: #8a6d3b; font-weight: bold; margin-bottom: 4px;">ピン留め済み</div>
+          <div style="font-size: 10px; color: #444; border-top: 1px solid #f9edbe; padding-top: 4px;">今月の目標はこちら</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="intro-card new" style="border-left: 8px solid #4a154b;">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div style="flex: 1; padding-right: 20px;">
+          <div style="font-size: 18px; font-weight: bold; margin-bottom: 8px; color: #4a154b;">📸 画像・スクショの貼り付け</div>
+          PCで撮ったスクリーンショットは、入力欄に直接<b>「貼り付け（Ctrl + V）」</b>するだけで送信できます。
+        </div>
+        <div style="width: 160px; border: 1px solid #eee; background: #f9f9f9; border-radius: 6px; padding: 10px; text-align: center;">
+          <div style="width: 100%; height: 50px; background: #e0e0e0; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 20px;">🖼️</div>
+          <div style="font-size: 9px; color: #888; margin-top: 5px;">screenshot.png</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="intro-card new" style="border-left: 8px solid #4a154b;">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div style="flex: 1; padding-right: 20px;">
+          <div style="font-size: 18px; font-weight: bold; margin-bottom: 8px; color: #4a154b;">💬 メッセージ引用</div>
+          入力欄で<b>「> 」</b>と打つと、枠付きの引用になり、返信の対象が明確になります。
+        </div>
+        <div style="width: 160px; border: 1px solid #ddd; border-radius: 6px; padding: 12px; background: #fff; font-size: 11px;">
+          <div style="border-left: 3px solid #ccc; padding-left: 8px; color: #666; font-style: italic;">引用された文章</div>
+          <div style="margin-top: 5px;">これについてですが...</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+    <div class="input-area-fixed">
+      <div class="input-hint">💡 <b>ヒント：</b>「@」でメンションリストが出ます。</div>
+      <div id="mainMentionList" class="mention-list-float" style="left: 40px;">
+        <div class="mention-item" onclick="insertName('tanaka')">@tanaka (田中)</div>
+        <div class="mention-item" onclick="insertName('sato')">@sato (佐藤)</div>
+      </div>
+      <div class="input-area">
+        <input id="mainInput" type="text" placeholder="メッセージを入力..." autocomplete="off">
+        <button onclick="handleSend()">送信</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="thread">
+    <div id="sideGuidePanel" style="height: 100%; overflow-y: auto;">
+      <div class="side-guide-container">
+        <div class="guide-title">💡 Slackの基本機能</div>
+        <div class="guide-item"><div class="guide-label">👤 メンション</div>相手の名前に「@」を付けて通知を送ります。</div>
+        <div class="guide-item"><div class="guide-label">👍 リアクション</div>メッセージにスタンプで反応。了解や感謝を1秒で伝えられます。</div>
+        <div class="guide-item"><div class="guide-label">🧵 スレッド</div>会話を整理します。メイン画面をすっきり保てます。</div>
+      </div>
+    </div>
+
+    <div id="threadView" class="thread-view">
+      <div class="thread-header"><span>スレッド</span><button onclick="closeThread()" style="border:none; cursor:pointer; background:none; font-size:18px;">×</button></div>
+      <div style="flex:1; overflow-y:auto; padding:20px;" id="threadScrollArea"><div id="threadParent"></div><hr style="border:0; border-top:1px solid #eee; margin:15px 0;"><div id="threadList"></div></div>
+      <div style="padding:15px; border-top:1px solid #eee;">
+        <div class="input-area"><input id="threadInput" type="text" placeholder="返信する..."><button onclick="sendReply()">➤</button></div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script>
+  let currentId = null;
+  let activePage = '01';
+  let missionStep = 1;
+
+  function changePage(id) {
+    activePage = id;
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.nav').forEach(n => n.classList.remove('active'));
+    document.getElementById('page-' + id).classList.add('active');
+    document.getElementById('nav-' + id).classList.add('active');
+
+    // ★ この下の1行だけにまとめればOKです！
+    document.querySelector('.input-area-fixed').style.display = (id === '01') ? 'none' : 'block';
+
+    closeThread();
+}
+  
+
+  function handleSend() {
+    const input = document.getElementById('mainInput');
+    const text = input.value.trim();
+    
+    // 入力が空の場合は何もしない
+    if (!text) return;
+
+    // 02-practice ページの場合の処理
+    if (activePage === '02') {
+        appendMessage('practiceMessages', 'あなた', text, '1164a3');
+    } 
+    // 03-challenge ページの場合の処理
+    else if (activePage === '03') {
+        appendMessage('challengeMessages', 'あなた', text, '1164a3');
+
+        // MISSION 02 の判定：田中さんと佐藤さんの両方にメンションが含まれているか
+        // ※MISSION 01（リアクション）をクリアして missionStep が 2 になっている必要があります
+        if (missionStep === 2 && text.includes('@tanaka') && text.includes('@sato')) {
+            missionStep = 3; // 次のミッションへ進む
+            document.getElementById('missionStatus').innerHTML = "<strong>MISSION 03:</strong> 田中さんの返信から「スレッドを表示」して了解と返信してください！";
+            
+            // 判定用の ID "task-msg" を持たせた田中さんの返信を表示
+            setTimeout(() => {
+                appendMessage('challengeMessages', '田中', '二人に届きました！スレッドで了解と返信してください！', 'e01e5a', 'task-msg');
+            }, 800);
+        }
+    }
+
+    // 送信後に入力欄を空にする
+    input.value = '';
+}
+
+  function appendMessage(targetId, user, text, color, idStr = '') {
+    const id = idStr || 'msg-' + Date.now();
+    const html = `<div class="message-card" id="${id}">
+        <div class="reaction-picker"><span onclick="addEmoji('${id}', '👍')">👍</span></div>
+        <div style="display:flex; gap:12px;"><div class="user-icon" style="background:#${color};">${user[0]}</div><div><strong>${user}</strong><br>${text}</div></div>
+        <div class="message-footer"><span onclick="openThread('${user}', '${text}', '${id}')">返信 0 件 スレッドを表示</span><div id="reac-${id}" style="display:flex; gap:4px;"></div></div>
+      </div>`;
+    document.getElementById(targetId).insertAdjacentHTML('beforeend', html);
+    const scroll = document.getElementById(activePage === '02' ? 'practiceScrollArea' : 'challengeScrollArea');
+    scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  function triggerCelebration() {
+    const overlay = document.getElementById('celebrationOverlay');
+    overlay.style.display = 'flex';
+    for(let i=0; i<100; i++) {
+      const c = document.createElement('div');
+      c.className = 'confetti';
+      c.style.left = Math.random() * 100 + 'vw';
+      c.style.backgroundColor = ['#ffd700','#ff4b5c','#2eb67d','#1164a3'][Math.floor(Math.random()*4)];
+      c.style.animationDelay = Math.random() * 2 + 's';
+      overlay.appendChild(c);
+    }
+  }
+
+  function sendReply() {
+    const inp = document.getElementById('threadInput');
+    const txt = inp.value.trim();
+    if(!txt) return;
+
+    // スレッド画面に自分の発言を表示
+    document.getElementById('threadList').insertAdjacentHTML('beforeend', `<div style="margin-bottom:10px;"><strong>あなた</strong><br>${txt}</div>`);
+    
+    // ★ MISSION 03 のクリア判定：スレッドで「了解」と送ったらお祝い！
+    if (activePage === '03' && missionStep === 3 && currentId === 'task-msg' && txt.includes('了解')) {
+        // 0.5秒後に花吹雪を出す
+        setTimeout(triggerCelebration, 500); 
+    }
+    
+    inp.value = '';
+}
+
+  function openThread(name, txt, id) {
+    currentId = id;
+    document.getElementById('sideGuidePanel').style.display = 'none';
+    document.getElementById('threadView').style.display = 'flex';
+    document.getElementById('threadParent').innerHTML = `<strong>${name}</strong><br>${txt}`;
+    document.getElementById('threadList').innerHTML = '';
+  }
+
+  function closeThread() {
+    document.getElementById('sideGuidePanel').style.display = 'block';
+    document.getElementById('threadView').style.display = 'none';
+  }
+
+  // ★メンション機能の修正：inputイベントを正しく登録
+  document.getElementById('mainInput').addEventListener('input', (e) => {
+    const list = document.getElementById('mainMentionList');
+    // 末尾が「@」または「＠」のときにリストを表示
+    list.style.display = (e.target.value.endsWith('@') || e.target.value.endsWith('＠')) ? 'block' : 'none';
+  });
+
+  function insertName(name) {
+    const inp = document.getElementById('mainInput');
+    // 入力されている「@」を消して、正しいメンション形式を挿入
+    inp.value = inp.value.slice(0, -1) + "@" + name + " ";
+    document.getElementById('mainMentionList').style.display = 'none';
+    inp.focus();
+  }
+
+  function addEmoji(msgId, emoji) {
+    const container = document.getElementById('reac-' + msgId);
+    // すでに同じ絵文字があるかチェック
+    const existing = Array.from(container.children).find(el => el.innerText.includes(emoji));
+
+    if (existing) {
+        // すでにあれば数字を増やす
+        let count = parseInt(existing.innerText.replace(emoji, ""));
+        existing.innerText = emoji + (count + 1);
+    } else {
+        // なければ新しく作る
+        const span = document.createElement('span');
+        span.style = "background:#f8f8f8; border:1px solid #ddd; padding:2px 6px; border-radius:12px; font-size:12px; cursor:pointer;";
+        span.innerText = emoji + "1";
+        // クリックで消せるようにする
+        span.onclick = () => span.remove(); 
+        container.appendChild(span);
+    }
+
+    // --- ★ここから追加したミッション判定コード ---
+    // チャレンジページで、ミッション1の時に「👍」が押されたらミッション2へ進む
+    if (activePage === '03' && missionStep === 1 && emoji === '👍') {
+        missionStep = 2; // ステップを2に更新
+        document.getElementById('missionStatus').innerHTML = "<strong>MISSION 02:</strong> 田中さんと佐藤さんに同時にメンション（@）を送ってみましょう！";
+        
+        // 佐藤さんを登場させて、メンションを送りやすくする演出
+        setTimeout(() => {
+          appendMessage('challengeMessages', '佐藤', 'よろしくお願いします！報告待ってますね。', '1164a3');
+        }, 500);
+    }
+    // --- ここまで ---
+}
+</script>
+</body>
+</html>
